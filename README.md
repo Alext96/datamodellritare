@@ -4,9 +4,11 @@ Ritar databasdiagram i SSMS-stil från SQL och visar vad en ändring gör med da
 
 Allt körs i webbläsaren i en enda HTML-fil. Inget installeras och inget skickas någonstans.
 
+**Öppna verktyget:** https://alext96.github.io/datamodellritare/
+
 ## Kom igång
 
-1. Ladda ner `index.html` och öppna den i Edge, Chrome eller Firefox.
+1. Öppna länken ovan, eller ladda ner `index.html` och öppna den lokalt i Edge, Chrome eller Firefox.
 2. Klistra in nuvarande schema under **1. Nuvarande schema**, till exempel från SSMS: högerklicka på databasen och välj **Tasks → Generate Scripts**.
 3. Skriv ändringarna under **2. Ändringar** som vanlig T-SQL.
 
@@ -40,3 +42,7 @@ Allt annat (index, procedurer, `SET`, `GO`) hoppas över.
 - Tolkningen är byggd för T-SQL (SQL Server). Andra dialekter fungerar delvis.
 - Tabeller identifieras på namn utan schema, så `dbo.Kund` och `sales.Kund` räknas som samma tabell.
 - Linjer mellan tabeller som ligger långt ifrån varandra kan gå bakom andra tabeller. Flytta tabellerna för att få en ren bild.
+
+## Licens
+
+MIT, se [LICENSE](LICENSE).
