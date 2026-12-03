@@ -2,9 +2,8 @@
 
 Ritar databasdiagram i SSMS-stil från SQL och visar vad en ändring gör med datamodellen: nya, ändrade och borttagna tabeller, kolumner och främmande nycklar.
 
-Allt körs i webbläsaren i en enda HTML-fil. Inget installeras och inget skickas någonstans.
+Allt körs i webbläsaren i en enda HTML-fil. Inget installeras
 
-**Öppna verktyget:** https://alext96.github.io/datamodellritare/
 
 ## Kom igång
 
