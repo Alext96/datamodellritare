@@ -1,0 +1,71 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --radius: 0.5rem;
+  --background: oklch(0.97 0.004 250);
+  --foreground: oklch(0.21 0.02 260);
+  --card: oklch(1 0 0);
+  --muted: oklch(0.955 0.006 250);
+  --muted-foreground: oklch(0.5 0.02 260);
+  --primary: #2f5f9e;
+  --primary-foreground: #ffffff;
+  --accent: oklch(0.95 0.01 250);
+  --accent-foreground: oklch(0.21 0.02 260);
+  --border: oklch(0.88 0.01 250);
+  --input: oklch(0.88 0.01 250);
+  --ring: #2f5f9e;
+  --destructive: #c2382f;
+}
+.dark {
+  --background: #14181f;
+  --foreground: #e3e8f0;
+  --card: #1a1f28;
+  --muted: #20262f;
+  --muted-foreground: #98a3b5;
+  --primary: #7aa7e6;
+  --primary-foreground: #14181f;
+  --accent: #262d38;
+  --accent-foreground: #e3e8f0;
+  --border: #323a47;
+  --input: #3a4352;
+  --ring: #7aa7e6;
+  --destructive: #f0776e;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-destructive: var(--destructive);
+  --font-sans: "Segoe UI", system-ui, Arial, sans-serif;
+  --font-mono: Consolas, "Cascadia Mono", monospace;
+}
+
+@layer base {
+  * { @apply border-border outline-ring/50; }
+  html, body, #root { height: 100%; }
+  body { @apply bg-background text-foreground antialiased; font-size: 13px; }
+}
+
+/* Ritytan: noderna ritar sig själva som SVG, React Flow ska inte lägga på egen stil */
+.react-flow__node { padding: 0; border: 0; background: transparent; border-radius: 0; box-shadow: none; }
+.react-flow__node.selected > .dm-node { outline: 2px solid var(--ring); outline-offset: 3px; }
+.dm-handle.react-flow__handle { width: 9px; height: 9px; border-radius: 50%; background: var(--ring); border: 1.5px solid var(--card); opacity: 0; transition: opacity .12s; }
+.react-flow__node:hover .dm-handle, .react-flow.connecting .dm-handle { opacity: 1; }
+.react-flow__edge.selected .dm-sel { stroke: var(--ring); stroke-opacity: .35; }
+.react-flow__attribution { display: none; }

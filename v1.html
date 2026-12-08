@@ -1,0 +1,969 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Datamodellritare</title>
+<style>
+:root {
+  --bg: #eef1f5; --panel: #ffffff; --fg: #1c2330; --muted: #5b6577; --border: #c9d1dc;
+  --accent: #2f5f9e; --accent-fg: #ffffff; --input: #fbfcfd;
+  --font: "Segoe UI", system-ui, Arial, sans-serif; --mono: Consolas, "Cascadia Mono", monospace;
+  --stage: #f7f8fa; --warn: #a3461f;
+}
+:root[data-theme="dark"] {
+  --bg: #14181f; --panel: #1a1f28; --fg: #e3e8f0; --muted: #98a3b5; --border: #3a4352;
+  --accent: #7aa7e6; --accent-fg: #14181f; --input: #20262f; --stage: #161b22; --warn: #f0a06e;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--fg); font: 13px/1.4 var(--font); display: flex; flex-direction: column; }
+header.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--border); }
+header.bar strong { font-size: 15px; margin-right: 6px; }
+.group { display: inline-flex; align-items: center; gap: 6px; }
+button, select, input[type=text] { font: inherit; }
+button { border: 1px solid var(--border); background: var(--panel); color: var(--fg); padding: 4px 10px; border-radius: 4px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; }
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); }
+select, input[type=text] { border: 1px solid var(--border); border-radius: 4px; padding: 3px 6px; background: var(--input); }
+main { flex: 1; display: flex; min-height: 0; }
+aside { width: 360px; flex: none; overflow: auto; background: var(--panel); border-right: 1px solid var(--border); padding: 12px 14px 24px; display: flex; flex-direction: column; gap: 14px; }
+aside.closed { display: none; }
+aside h2 { font-size: 13px; margin: 0 0 4px; }
+aside p { margin: 0 0 6px; color: var(--muted); font-size: 12px; }
+textarea { width: 100%; height: 170px; resize: vertical; font: 11.5px/1.35 var(--mono); border: 1px solid var(--border); border-radius: 4px; padding: 6px; background: var(--input); color: var(--fg); white-space: pre; }
+.row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+#msg { font-size: 12px; color: var(--muted); white-space: pre-wrap; }
+#msg .warn { color: var(--warn); }
+#tablelist { display: grid; gap: 2px; max-height: 260px; overflow: auto; border: 1px solid var(--border); border-radius: 4px; padding: 4px 6px; }
+#tablelist label { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.dot { width: 9px; height: 9px; border-radius: 2px; border: 1px solid #8a96a8; flex: none; }
+.help { font-size: 12px; color: var(--muted); }
+.help li { margin-bottom: 3px; }
+#stage { flex: 1; overflow: auto; background: var(--stage); }
+#svg { display: block; user-select: none; }
+#svg .tbl { cursor: move; }
+#svg .col { cursor: pointer; }
+</style>
+</head>
+<body>
+<header class="bar">
+  <strong>Datamodellritare</strong>
+  <button id="togglePanel" type="button">Dölj panel</button>
+  <div class="seg" role="group" aria-label="Vy">
+    <button type="button" data-mode="diff" aria-pressed="true">Ändringar</button>
+    <button type="button" data-mode="fore" aria-pressed="false">Före</button>
+    <button type="button" data-mode="efter" aria-pressed="false">Efter</button>
+  </div>
+  <label class="group">Kolumner
+    <select id="colmode">
+      <option value="all">Alla</option>
+      <option value="keys">Nycklar och ändringar</option>
+    </select>
+  </label>
+  <label class="group"><input type="checkbox" id="onlyTouched"> Bara berörda tabeller</label>
+  <label class="group">Rubrik <input type="text" id="title" size="22"></label>
+  <label class="group">Tema
+    <select id="theme">
+      <option value="auto">Auto (som datorn)</option>
+      <option value="dark">Mörkt</option>
+      <option value="light">Ljust</option>
+    </select>
+  </label>
+  <label class="group"><input type="checkbox" id="grid"> Rutnät</label>
+  <button id="layout" type="button">Ordna automatiskt</button>
+  <span class="group"><button id="zoomOut" type="button" aria-label="Zooma ut">−</button><span id="zoomVal">100%</span><button id="zoomIn" type="button" aria-label="Zooma in">+</button></span>
+  <button id="expSvg" type="button">Spara SVG</button>
+  <button id="expPng" type="button">Spara PNG</button>
+  <button id="saveProj" type="button">Spara projekt</button>
+  <button id="openProj" type="button">Öppna projekt</button>
+</header>
+<main>
+  <aside id="side">
+    <section>
+      <h2>1. Nuvarande schema</h2>
+      <p>CREATE TABLE och FOREIGN KEY. Fungerar med skript från SSMS Generate Scripts.</p>
+      <textarea id="base" spellcheck="false"></textarea>
+      <div class="row"><button type="button" data-load="base">Öppna .sql-fil</button><button type="button" id="example">Ladda exempel</button></div>
+    </section>
+    <section>
+      <h2>2. Ändringar</h2>
+      <p>CREATE TABLE, ALTER TABLE ADD / DROP COLUMN / ALTER COLUMN, ADD / DROP CONSTRAINT och DROP TABLE.</p>
+      <textarea id="changes" spellcheck="false"></textarea>
+      <div class="row"><button type="button" data-load="changes">Öppna .sql-fil</button></div>
+    </section>
+    <div id="msg"></div>
+    <section>
+      <h2>Tabeller</h2>
+      <div class="row" style="margin:0 0 6px"><button type="button" id="showAll">Visa alla</button><button type="button" id="hideAll">Dölj alla</button></div>
+      <div id="tablelist"></div>
+    </section>
+    <section class="help">
+      <h2>Så gör du</h2>
+      <ul>
+        <li>Dra en tabell för att flytta den. Placeringen sparas.</li>
+        <li>Klicka på en kolumn för att växla mellan oförändrad, ny och tas bort.</li>
+        <li>Dubbelklicka på tabellnamnet för att växla mellan oförändrad, ny och tas bort för hela tabellen.</li>
+        <li>Allt sparas automatiskt i webbläsaren. Spara projekt för att dela med andra.</li>
+      </ul>
+    </section>
+  </aside>
+  <div id="stage"><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg></div>
+</main>
+<input type="file" id="sqlFile" accept=".sql,.txt" hidden>
+<input type="file" id="projFile" accept=".json" hidden>
+
+<script type="text/plain" id="exBase">
+CREATE TABLE dbo.Kategori (
+    Id int IDENTITY(1,1) NOT NULL,
+    Namn nvarchar(100) NOT NULL,
+    ParentKategoriId int NULL,
+    CONSTRAINT PK_Kategori PRIMARY KEY (Id),
+    CONSTRAINT FK_Kategori_Parent FOREIGN KEY (ParentKategoriId) REFERENCES dbo.Kategori (Id)
+);
+CREATE TABLE dbo.Forfattare (
+    Id int IDENTITY(1,1) NOT NULL,
+    Fornamn nvarchar(100) NOT NULL,
+    Efternamn nvarchar(100) NOT NULL,
+    Fodelsear smallint NULL,
+    CONSTRAINT PK_Forfattare PRIMARY KEY (Id)
+);
+CREATE TABLE dbo.Bok (
+    Id int IDENTITY(1,1) NOT NULL,
+    Titel nvarchar(255) NOT NULL,
+    Isbn nvarchar(13) NOT NULL,
+    KategoriId int NOT NULL,
+    Utgivningsar smallint NULL,
+    Hyllplacering nvarchar(20) NULL,
+    CONSTRAINT PK_Bok PRIMARY KEY (Id),
+    CONSTRAINT FK_Bok_Kategori FOREIGN KEY (KategoriId) REFERENCES dbo.Kategori (Id)
+);
+CREATE TABLE dbo.Bok_Forfattare (
+    BokId int NOT NULL,
+    ForfattareId int NOT NULL,
+    CONSTRAINT PK_Bok_Forfattare PRIMARY KEY (BokId, ForfattareId),
+    CONSTRAINT FK_Bok_Forfattare_Bok FOREIGN KEY (BokId) REFERENCES dbo.Bok (Id),
+    CONSTRAINT FK_Bok_Forfattare_Forfattare FOREIGN KEY (ForfattareId) REFERENCES dbo.Forfattare (Id)
+);
+CREATE TABLE dbo.Exemplar (
+    Id int IDENTITY(1,1) NOT NULL,
+    BokId int NOT NULL,
+    Streckkod nvarchar(30) NOT NULL,
+    Skick nvarchar(20) NULL,
+    CONSTRAINT PK_Exemplar PRIMARY KEY (Id),
+    CONSTRAINT FK_Exemplar_Bok FOREIGN KEY (BokId) REFERENCES dbo.Bok (Id)
+);
+CREATE TABLE dbo.Medlem (
+    Id int IDENTITY(1,1) NOT NULL,
+    Namn nvarchar(200) NOT NULL,
+    Epost nvarchar(255) NOT NULL,
+    Telefon nvarchar(30) NULL,
+    Fax nvarchar(30) NULL,
+    SkapadDatum datetime NOT NULL,
+    CONSTRAINT PK_Medlem PRIMARY KEY (Id)
+);
+CREATE TABLE dbo.Lan (
+    Id bigint IDENTITY(1,1) NOT NULL,
+    ExemplarId int NOT NULL,
+    MedlemId int NOT NULL,
+    LanatDatum date NOT NULL,
+    ForfallerDatum date NOT NULL,
+    AterlamnatDatum date NULL,
+    CONSTRAINT PK_Lan PRIMARY KEY (Id),
+    CONSTRAINT FK_Lan_Exemplar FOREIGN KEY (ExemplarId) REFERENCES dbo.Exemplar (Id),
+    CONSTRAINT FK_Lan_Medlem FOREIGN KEY (MedlemId) REFERENCES dbo.Medlem (Id)
+);
+</script>
+
+<script type="text/plain" id="exChanges">
+-- Ny tabell: reservationer
+CREATE TABLE dbo.Reservation (
+    Id int IDENTITY(1,1) NOT NULL,
+    BokId int NOT NULL,
+    MedlemId int NOT NULL,
+    ReserveradDatum datetime NOT NULL,
+    Status nvarchar(20) NOT NULL,
+    CONSTRAINT PK_Reservation PRIMARY KEY (Id),
+    CONSTRAINT FK_Reservation_Bok FOREIGN KEY (BokId) REFERENCES dbo.Bok (Id),
+    CONSTRAINT FK_Reservation_Medlem FOREIGN KEY (MedlemId) REFERENCES dbo.Medlem (Id)
+);
+
+-- Nya kolumner
+ALTER TABLE dbo.Medlem ADD Medlemsnummer nvarchar(20) NULL, Aktiv bit NOT NULL DEFAULT 1;
+
+-- Kolumn som tas bort
+ALTER TABLE dbo.Medlem DROP COLUMN Fax;
+
+-- Ändrad datatyp
+ALTER TABLE dbo.Bok ALTER COLUMN Titel nvarchar(500) NOT NULL;
+
+-- Hyllplacering flyttas från bok till exemplar
+ALTER TABLE dbo.Bok DROP COLUMN Hyllplacering;
+ALTER TABLE dbo.Exemplar ADD Hyllplacering nvarchar(20) NULL;
+
+-- Kategorier blir platta (främmande nyckel och kolumn tas bort)
+ALTER TABLE dbo.Kategori DROP CONSTRAINT FK_Kategori_Parent;
+ALTER TABLE dbo.Kategori DROP COLUMN ParentKategoriId;
+</script>
+
+<script>
+(() => {
+'use strict';
+
+/* ---------- Utseende (fasta färger så att export ser likadan ut överallt) ---------- */
+const ROWH = 20, HEADH = 26, COLHEADH = 18, ICONW = 18, NULLW = 34, GAPX = 90, GAPY = 36;
+const MARGIN = 24;
+const LIGHT = {
+  canvas: '#ffffff', grid: '#eef1f5',
+  bg: '#ffffff', border: '#8a96a8', head: '#dde4ee', headNew: '#c9ecd6', headChg: '#f6e3b4', headDrop: '#f3c9c5',
+  text: '#1c2330', muted: '#5b6577', rowline: '#e6eaf0', colline: '#eef1f5',
+  add: '#1f8a4c', addBg: '#e4f5ea', del: '#c2382f', delBg: '#fbe7e5', chg: '#8a5a00', chgBg: '#fdf3d8',
+  line: '#7d8899', key: '#c9a227', shadow: 'rgba(0,0,0,0.08)'
+};
+const DARK = {
+  canvas: '#1a1f28', grid: '#222833',
+  bg: '#20262f', border: '#566174', head: '#2c3440', headNew: '#1f4a33', headChg: '#4f4220', headDrop: '#4a2422',
+  text: '#e3e8f0', muted: '#98a3b5', rowline: '#2a313c', colline: '#2a313c',
+  add: '#4cc782', addBg: '#173226', del: '#f0776e', delBg: '#3a1e1c', chg: '#e7c46a', chgBg: '#3a3020',
+  line: '#8792a4', key: '#c9a227', shadow: 'rgba(0,0,0,0.35)'
+};
+let C = LIGHT;
+const darkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+function applyTheme() {
+  const dark = S.theme === 'dark' || (S.theme === 'auto' && darkQuery && darkQuery.matches);
+  C = dark ? DARK : LIGHT;
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+}
+const FONT_FAMILY = '"Segoe UI", Arial, sans-serif';
+const MONO_FAMILY = 'Consolas, "Cascadia Mono", monospace';
+const F = `12px ${FONT_FAMILY}`, FB = `600 12px ${FONT_FAMILY}`, FS = `10.5px ${FONT_FAMILY}`, FM = `11px ${MONO_FAMILY}`;
+const STORE = 'datamodellritare.v1';
+
+/* ---------- Tillstånd ---------- */
+let S = {
+  base: '', changes: '', pos: {}, ov: {}, tov: {}, hidden: {},
+  mode: 'diff', colmode: 'all', onlyTouched: false, zoom: 1, title: 'Datamodell', panel: true,
+  theme: 'auto', grid: true
+};
+let M = { tables: [], fks: [], warn: [] };
+let GEO = {};
+let TOP = 0;
+
+const $ = s => document.querySelector(s);
+const svg = $('#svg');
+const NS = 'http://www.w3.org/2000/svg';
+
+/* ---------- SQL-tolkning ---------- */
+const NAME = '(?:\\[[^\\]]+\\]|"[^"]+"|[\\w#@$]+)(?:\\s*\\.\\s*(?:\\[[^\\]]+\\]|"[^"]+"|[\\w#@$]+))*';
+const lc = s => String(s).toLowerCase();
+const unq = s => String(s).trim().replace(/^[\["`]/, '').replace(/[\]"`]$/, '').trim();
+
+function splitName(s) {
+  const parts = String(s).match(/\[[^\]]+\]|"[^"]+"|[\w#@$]+/g) || [s];
+  const name = unq(parts[parts.length - 1]);
+  const schema = parts.length > 1 ? unq(parts[parts.length - 2]) : 'dbo';
+  return { name, schema };
+}
+function stripComments(s) {
+  return s.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\n]*/g, ' ');
+}
+function matchParen(s, open) {
+  let d = 0;
+  for (let i = open; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === "'") { const j = s.indexOf("'", i + 1); if (j < 0) break; i = j; continue; }
+    if (ch === '(') d++;
+    else if (ch === ')') { d--; if (d === 0) return i; }
+  }
+  return s.length;
+}
+function splitTop(s) {
+  const out = []; let d = 0, start = 0;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === "'") { const j = s.indexOf("'", i + 1); if (j < 0) break; i = j; continue; }
+    if (ch === '(') d++;
+    else if (ch === ')') d--;
+    else if (ch === ',' && d === 0) { out.push(s.slice(start, i)); start = i + 1; }
+  }
+  out.push(s.slice(start));
+  return out.map(x => x.trim()).filter(Boolean);
+}
+function parenList(s) {
+  const o = s.indexOf('(');
+  if (o < 0) return [];
+  const c = matchParen(s, o);
+  return s.slice(o + 1, c).split(',').map(x => unq(x.trim().replace(/\s+(ASC|DESC)$/i, ''))).filter(Boolean);
+}
+function cut(c) {
+  const m = c.search(/;|\n\s*GO\b|\n\s*(CREATE|SET|EXEC|EXECUTE|PRINT|IF|BEGIN|END|INSERT|UPDATE|DELETE|DECLARE|USE|RETURN|SELECT)\b/i);
+  return (m >= 0 ? c.slice(0, m) : c).trim();
+}
+function findCol(t, name) { return t.cols.find(c => lc(c.name) === lc(name)); }
+
+function addFk(model, ft, fcols, tt, tcols, name) {
+  fcols.forEach((fc, i) => {
+    model.fks = model.fks.filter(f => !(f.ft === ft && lc(f.fc) === lc(fc) && f.tt === tt));
+    model.fks.push({ ft, fc, tt, tc: tcols[i] || tcols[0] || 'Id', name: name || null });
+  });
+}
+function columnDef(t, s, model, alterOnly) {
+  const m = s.match(/^(\[[^\]]+\]|"[^"]+"|[^\s,(]+)\s*/);
+  if (!m) return;
+  const name = unq(m[1]);
+  const rest = s.slice(m[0].length);
+  let type = '';
+  if (/^AS\b/i.test(rest)) type = 'beräknad';
+  else {
+    const tm = rest.match(/^(\[[^\]]+\]|[A-Za-z_]\w*)(\s*\(\s*[^)]*\))?/);
+    if (tm) type = lc(unq(tm[1])) + (tm[2] ? tm[2].replace(/\s+/g, '').toLowerCase() : '');
+  }
+  const pk = /\bPRIMARY\s+KEY\b/i.test(rest);
+  const nullable = !/\bNOT\s+NULL\b/i.test(rest) && !pk;
+  const ex = findCol(t, name);
+  if (alterOnly) {
+    if (ex) { ex.type = type || ex.type; ex.nullable = nullable; }
+    else model.warn.push(`ALTER COLUMN ${t.name}.${name}: kolumnen finns inte`);
+    return;
+  }
+  const col = { name, type, nullable, pk };
+  if (ex) Object.assign(ex, col); else t.cols.push(col);
+  const ref = rest.match(new RegExp('REFERENCES\\s+(' + NAME + ')\\s*\\(([^)]*)\\)', 'i'));
+  if (ref) addFk(model, lc(t.name), [name], lc(splitName(ref[1]).name), ref[2].split(',').map(unq), null);
+}
+function tableItem(t, item, model) {
+  let s = item.trim();
+  if (!s) return;
+  let cname = null;
+  const cm = s.match(/^CONSTRAINT\s+(\[[^\]]+\]|"[^"]+"|\S+)\s+/i);
+  if (cm) { cname = unq(cm[1]); s = s.slice(cm[0].length); }
+  if (/^PRIMARY\s+KEY/i.test(s)) {
+    t.cols.forEach(c => { c.pk = false; });
+    parenList(s).forEach(n => { const c = findCol(t, n); if (c) { c.pk = true; c.nullable = false; } });
+    t.pkName = cname;
+    return;
+  }
+  if (/^FOREIGN\s+KEY/i.test(s)) {
+    const fcols = parenList(s);
+    const ref = s.match(new RegExp('REFERENCES\\s+(' + NAME + ')\\s*\\(([^)]*)\\)', 'i'));
+    if (ref) addFk(model, lc(t.name), fcols, lc(splitName(ref[1]).name), ref[2].split(',').map(unq), cname);
+    return;
+  }
+  if (cname || /^(UNIQUE|CHECK|DEFAULT|INDEX|PERIOD|CONNECTION)\b/i.test(s)) return;
+  columnDef(t, s, model, false);
+}
+function pCreate(chunk, model) {
+  const m = chunk.match(new RegExp('^CREATE\\s+TABLE\\s+(' + NAME + ')\\s*\\(', 'i'));
+  if (!m) return;
+  const nm = splitName(m[1]);
+  if (/^[#@]/.test(nm.name)) return;
+  const open = m[0].length - 1;
+  const body = chunk.slice(open + 1, matchParen(chunk, open));
+  const key = lc(nm.name);
+  const t = { name: nm.name, schema: nm.schema, cols: [] };
+  model.tables[key] = t;
+  model.fks = model.fks.filter(f => f.ft !== key);
+  if (!model.order.includes(key)) model.order.push(key);
+  splitTop(body).forEach(it => tableItem(t, it, model));
+}
+function pAlter(stmt, model) {
+  const m = stmt.match(new RegExp('^ALTER\\s+TABLE\\s+(' + NAME + ')\\s+', 'i'));
+  if (!m) return;
+  const nm = splitName(m[1]);
+  if (/^[#@]/.test(nm.name)) return;
+  const key = lc(nm.name);
+  const t = model.tables[key];
+  let rest = stmt.slice(m[0].length).trim().replace(/^WITH\s+(NO)?CHECK\s+/i, '');
+  if (/^(NO)?CHECK\s+CONSTRAINT/i.test(rest) || /^(ENABLE|DISABLE|SWITCH|REBUILD|SET)\b/i.test(rest)) return;
+  if (!t) { model.warn.push(`ALTER TABLE ${nm.name}: tabellen finns inte i schemat`); return; }
+  if (/^ADD\b/i.test(rest)) {
+    splitTop(rest.replace(/^ADD\s+/i, '')).forEach(it => tableItem(t, it, model));
+    return;
+  }
+  if (/^DROP\s+COLUMN\b/i.test(rest)) {
+    const names = rest.replace(/^DROP\s+COLUMN\s+(IF\s+EXISTS\s+)?/i, '').split(',').map(unq).filter(Boolean);
+    names.forEach(n => {
+      if (!findCol(t, n)) model.warn.push(`DROP COLUMN ${t.name}.${n}: kolumnen finns inte`);
+      t.cols = t.cols.filter(c => lc(c.name) !== lc(n));
+      model.fks = model.fks.filter(f => !(f.ft === key && lc(f.fc) === lc(n)));
+    });
+    return;
+  }
+  if (/^DROP\s+(CONSTRAINT\s+)?/i.test(rest) && !/^DROP\s+COLUMN/i.test(rest)) {
+    const names = rest.replace(/^DROP\s+(CONSTRAINT\s+)?(IF\s+EXISTS\s+)?/i, '').split(',').map(unq).filter(Boolean);
+    names.forEach(n => {
+      const before = model.fks.length;
+      model.fks = model.fks.filter(f => !(f.ft === key && f.name && lc(f.name) === lc(n)));
+      if (t.pkName && lc(t.pkName) === lc(n)) { t.cols.forEach(c => { c.pk = false; }); t.pkName = null; }
+      else if (before === model.fks.length && !/^(DF|CK|UQ|IX)_/i.test(n)) model.warn.push(`DROP CONSTRAINT ${n}: hittar ingen sådan främmande nyckel på ${t.name}`);
+    });
+    return;
+  }
+  if (/^ALTER\s+COLUMN\b/i.test(rest)) {
+    columnDef(t, rest.replace(/^ALTER\s+COLUMN\s+/i, ''), model, true);
+  }
+}
+function pDrop(stmt, model) {
+  const body = stmt.replace(/^DROP\s+TABLE\s+(IF\s+EXISTS\s+)?/i, '');
+  body.split(',').forEach(n => {
+    const nm = splitName(n.trim());
+    if (!nm.name || /^[#@]/.test(nm.name)) return;
+    const key = lc(nm.name);
+    delete model.tables[key];
+    model.order = model.order.filter(k => k !== key);
+    model.fks = model.fks.filter(f => f.ft !== key && f.tt !== key);
+  });
+}
+function parseSql(text, model) {
+  model = model || { tables: {}, order: [], fks: [], warn: [] };
+  const src = stripComments(text || '');
+  const re = /\b(CREATE\s+TABLE|ALTER\s+TABLE|DROP\s+TABLE)\b/gi;
+  const hits = []; let m;
+  while ((m = re.exec(src))) hits.push({ i: m.index, kw: m[1].toUpperCase().replace(/\s+/g, ' ') });
+  hits.forEach((h, n) => {
+    const chunk = src.slice(h.i, n + 1 < hits.length ? hits[n + 1].i : src.length);
+    try {
+      if (h.kw === 'CREATE TABLE') pCreate(chunk, model);
+      else if (h.kw === 'ALTER TABLE') pAlter(cut(chunk), model);
+      else pDrop(cut(chunk), model);
+    } catch (e) {
+      model.warn.push('Kunde inte tolka: ' + chunk.slice(0, 70).replace(/\s+/g, ' ') + ' …');
+    }
+  });
+  return model;
+}
+
+/* ---------- Jämförelse före/efter ---------- */
+function buildModel() {
+  const B = parseSql(S.base);
+  const baseWarn = B.warn.length;
+  const A = parseSql(S.changes, JSON.parse(JSON.stringify(B)));
+  const keys = [...B.order, ...A.order.filter(k => !B.order.includes(k))];
+  const tables = keys.map(k => {
+    const tb = B.tables[k], ta = A.tables[k], ref = ta || tb;
+    const status = !tb ? 'new' : !ta ? 'drop' : 'same';
+    const amap = new Map((ta ? ta.cols : []).map(c => [lc(c.name), c]));
+    const bmap = new Map((tb ? tb.cols : []).map(c => [lc(c.name), c]));
+    const cols = [];
+    (tb ? tb.cols : []).forEach(cb => {
+      const ca = amap.get(lc(cb.name));
+      let st = 'base';
+      if (status !== 'drop') {
+        if (!ca) st = 'del';
+        else if (ca.type !== cb.type || ca.nullable !== cb.nullable) st = 'chg';
+      }
+      cols.push({ name: cb.name, typeB: cb.type, typeA: ca ? ca.type : null, nullB: cb.nullable, nullA: ca ? ca.nullable : null, pkB: !!cb.pk, pkA: !!(ca && ca.pk), st });
+    });
+    (ta ? ta.cols : []).forEach(ca => {
+      if (!bmap.has(lc(ca.name))) cols.push({ name: ca.name, typeB: null, typeA: ca.type, nullB: null, nullA: ca.nullable, pkB: false, pkA: !!ca.pk, st: status === 'new' ? 'base' : 'add' });
+    });
+    return { key: k, name: ref.name, schema: ref.schema || 'dbo', status, cols };
+  });
+  const fkKey = f => [f.ft, lc(f.fc), f.tt].join('|');
+  const bset = new Map(B.fks.map(f => [fkKey(f), f]));
+  const aset = new Map(A.fks.map(f => [fkKey(f), f]));
+  const fks = [];
+  bset.forEach((f, k) => fks.push({ ...f, st: aset.has(k) ? 'base' : 'del' }));
+  aset.forEach((f, k) => { if (!bset.has(k)) fks.push({ ...f, st: 'add' }); });
+  const known = new Set(keys);
+  M = {
+    tables, fks: fks.filter(f => known.has(f.ft) && known.has(f.tt)),
+    warn: [...B.warn.map(w => 'Schema: ' + w), ...A.warn.slice(baseWarn).map(w => 'Ändringar: ' + w)]
+  };
+}
+
+/* ---------- Effektiv status (med manuella markeringar) ---------- */
+const colKey = (t, c) => t.key + '.' + lc(c.name);
+const colSt = (t, c) => S.ov[colKey(t, c)] || c.st;
+function tableSt(t) {
+  const st = S.tov[t.key] || t.status;
+  if (st === 'same' && t.cols.some(c => colSt(t, c) !== 'base')) return 'chg';
+  return st;
+}
+function fkVisibleByMode(f) {
+  if (S.mode === 'fore') return f.st !== 'add';
+  if (S.mode === 'efter') return f.st !== 'del';
+  return true;
+}
+function touchedSet() {
+  const set = new Set();
+  M.tables.forEach(t => { if (tableSt(t) !== 'same') set.add(t.key); });
+  M.fks.forEach(f => { if (f.st !== 'base') { set.add(f.ft); set.add(f.tt); } });
+  const core = new Set(set);
+  M.fks.forEach(f => {
+    if (!fkVisibleByMode(f)) return;
+    if (core.has(f.ft)) set.add(f.tt);
+    if (core.has(f.tt)) set.add(f.ft);
+  });
+  return set;
+}
+function visibleTables() {
+  const touched = S.onlyTouched ? touchedSet() : null;
+  return M.tables.filter(t => {
+    if (S.hidden[t.key]) return false;
+    const st = tableSt(t);
+    if (S.mode === 'fore' && st === 'new') return false;
+    if (S.mode === 'efter' && st === 'drop') return false;
+    if (touched && !touched.has(t.key)) return false;
+    return true;
+  });
+}
+function rowsOf(t) {
+  const fkCols = new Set(M.fks.filter(f => f.ft === t.key && fkVisibleByMode(f)).map(f => lc(f.fc)));
+  const tst = tableSt(t);
+  return t.cols.map(c => {
+    const st = colSt(t, c);
+    const pk = S.mode === 'fore' ? c.pkB : S.mode === 'efter' ? c.pkA : (c.pkA || c.pkB);
+    let type, nul;
+    if (S.mode === 'fore') { type = c.typeB ?? c.typeA; nul = c.nullB ?? c.nullA; }
+    else if (S.mode === 'efter') { type = c.typeA ?? c.typeB; nul = c.nullA ?? c.nullB; }
+    else {
+      type = c.typeA ?? c.typeB; nul = c.nullA ?? c.nullB;
+      if (st === 'chg' && c.typeB && c.typeA && c.typeB !== c.typeA) type = c.typeB + ' → ' + c.typeA;
+    }
+    return { name: c.name, type: type || '', nul: !!nul, pk, fk: fkCols.has(lc(c.name)), st: tst === 'drop' && S.mode === 'diff' ? 'del' : st, raw: c };
+  }).filter(r => {
+    if (S.mode === 'fore' && r.st === 'add') return false;
+    if (S.mode === 'efter' && r.st === 'del') return false;
+    if (S.colmode === 'keys' && !(r.pk || r.fk || r.st !== 'base')) return false;
+    return true;
+  });
+}
+
+/* ---------- Mått ---------- */
+const mctx = document.createElement('canvas').getContext('2d');
+function tw(text, font) { mctx.font = font; return mctx.measureText(text).width; }
+function tagOf(st) { return st === 'new' ? 'ny' : st === 'drop' ? 'tas bort' : st === 'chg' ? 'ändras' : ''; }
+
+function measure(t) {
+  const rows = rowsOf(t);
+  const st = tableSt(t);
+  const title = t.schema + '.' + t.name;
+  let nameW = tw('Kolumnnamn', FS), typeW = tw('Datatyp', FS);
+  rows.forEach(r => { nameW = Math.max(nameW, tw(r.name, r.pk ? FB : F)); typeW = Math.max(typeW, tw(r.type, FM)); });
+  nameW = Math.ceil(nameW) + 14; typeW = Math.ceil(typeW) + 14;
+  const tag = S.mode === 'diff' ? tagOf(st) : '';
+  const need = Math.ceil(tw(title, FB) + (tag ? tw(tag, FS) + 28 : 20));
+  let w = ICONW + nameW + typeW + NULLW;
+  if (w < Math.max(need, 190)) { nameW += Math.max(need, 190) - w; w = Math.max(need, 190); }
+  const h = HEADH + COLHEADH + Math.max(rows.length, 1) * ROWH;
+  return { t, rows, st, title, tag, nameW, typeW, w, h };
+}
+
+/* ---------- Automatisk placering ---------- */
+function autoLayout(only) {
+  const vis = visibleTables();
+  const size = {};
+  vis.forEach(t => { size[t.key] = measure(t); });
+  const keys = vis.map(t => t.key);
+  const set = new Set(keys);
+  const parents = {}, children = {};
+  keys.forEach(k => { parents[k] = new Set(); children[k] = new Set(); });
+  M.fks.forEach(f => {
+    if (f.ft !== f.tt && set.has(f.ft) && set.has(f.tt) && fkVisibleByMode(f)) { parents[f.ft].add(f.tt); children[f.tt].add(f.ft); }
+  });
+  const lvl = {}, visiting = new Set();
+  const L = k => {
+    if (lvl[k] != null) return lvl[k];
+    if (visiting.has(k)) return 0;
+    visiting.add(k);
+    let v = 0;
+    parents[k].forEach(p => { v = Math.max(v, L(p) + 1); });
+    visiting.delete(k);
+    return (lvl[k] = v);
+  };
+  keys.forEach(L);
+  const levels = [];
+  keys.forEach(k => { (levels[lvl[k]] = levels[lvl[k]] || []).push(k); });
+  const order = {};
+  levels.forEach((ks, i) => {
+    if (!ks) return;
+    if (i === 0) ks.sort((a, b) => children[b].size - children[a].size || a.localeCompare(b));
+    else {
+      const bary = k => { const ps = [...parents[k]].filter(p => order[p] != null); return ps.length ? ps.reduce((s, p) => s + order[p], 0) / ps.length : 999; };
+      ks.sort((a, b) => bary(a) - bary(b) || a.localeCompare(b));
+    }
+    ks.forEach((k, j) => { order[k] = j; });
+  });
+  const totalH = keys.reduce((s, k) => s + size[k].h + GAPY, 0);
+  const maxTable = Math.max(0, ...keys.map(k => size[k].h));
+  const MAXH = Math.max(720, maxTable + GAPY, Math.sqrt(totalH * 900) * 0.9);
+  let x = 0;
+  levels.forEach(ks => {
+    if (!ks) return;
+    let y = 0, colW = 0;
+    ks.forEach(k => {
+      const g = size[k];
+      if (y > 0 && y + g.h > MAXH) { x += colW + GAPX; y = 0; colW = 0; }
+      if (!only || only.has(k)) S.pos[k] = { x, y };
+      y += g.h + GAPY;
+      colW = Math.max(colW, g.w);
+    });
+    x += colW + GAPX;
+  });
+}
+function placeMissing() {
+  const vis = visibleTables();
+  const missing = vis.filter(t => !S.pos[t.key]);
+  if (!missing.length) return;
+  const placed = vis.filter(t => S.pos[t.key]);
+  if (!placed.length) { autoLayout(); return; }
+  let maxX = 0;
+  placed.forEach(t => { const g = measure(t); maxX = Math.max(maxX, S.pos[t.key].x + g.w); });
+  let x = maxX + GAPX, y = 0, colW = 0;
+  missing.forEach(t => {
+    const g = measure(t);
+    if (y > 0 && y + g.h > 900) { x += colW + GAPX; y = 0; colW = 0; }
+    S.pos[t.key] = { x, y };
+    y += g.h + GAPY; colW = Math.max(colW, g.w);
+  });
+}
+
+/* ---------- Ritning ---------- */
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+function keyIcon(x, y) {
+  return `<g transform="translate(${x},${y})" fill="none" stroke="${C.key}" stroke-width="1.6"><circle cx="4" cy="6" r="2.6"/><path d="M6.4 6H11M9 6v2.2M10.6 6v1.6"/></g>`;
+}
+function tableSvg(g) {
+  const { t, rows, st, title, tag, nameW, typeW, w, h } = g;
+  const diff = S.mode === 'diff';
+  const head = !diff ? C.head : st === 'new' ? C.headNew : st === 'chg' ? C.headChg : st === 'drop' ? C.headDrop : C.head;
+  const stroke = diff && st === 'new' ? C.add : diff && st === 'drop' ? C.del : C.border;
+  const xName = ICONW, xType = ICONW + nameW, xNull = ICONW + nameW + typeW;
+  let s = `<g class="tbl" data-key="${esc(t.key)}" transform="translate(${g.x},${g.y})">`;
+  s += `<rect x="3" y="3" width="${w}" height="${h}" fill="${C.shadow}"/>`;
+  s += `<rect x="0" y="0" width="${w}" height="${h}" fill="${C.bg}"/>`;
+  s += `<rect class="hdr" x="0" y="0" width="${w}" height="${HEADH}" fill="${head}"/>`;
+  s += `<text class="hdr" x="8" y="17" font-weight="600" font-size="12" fill="${C.text}">${esc(title)}</text>`;
+  if (tag) s += `<text x="${w - 8}" y="17" text-anchor="end" font-size="10.5" fill="${C.muted}">${esc(tag)}</text>`;
+  const ch = HEADH;
+  s += `<text x="${xName + 2}" y="${ch + 13}" font-size="10.5" fill="${C.muted}">Kolumnnamn</text>`;
+  s += `<text x="${xType + 4}" y="${ch + 13}" font-size="10.5" fill="${C.muted}">Datatyp</text>`;
+  s += `<text x="${xNull + NULLW / 2}" y="${ch + 13}" text-anchor="middle" font-size="10.5" fill="${C.muted}">Null</text>`;
+  s += `<line x1="0" x2="${w}" y1="${ch + COLHEADH}" y2="${ch + COLHEADH}" stroke="${C.border}" stroke-width="0.8"/>`;
+  const y0 = HEADH + COLHEADH;
+  rows.forEach((r, i) => {
+    const y = y0 + i * ROWH;
+    const bg = !diff ? null : r.st === 'add' ? C.addBg : r.st === 'del' ? C.delBg : r.st === 'chg' ? C.chgBg : null;
+    const col = !diff ? C.text : r.st === 'add' ? C.add : r.st === 'del' ? C.del : r.st === 'chg' ? C.chg : C.text;
+    const weight = r.pk || (diff && r.st === 'add') ? '600' : '400';
+    s += `<g class="col" data-col="${esc(lc(r.name))}">`;
+    s += `<rect x="0" y="${y}" width="${w}" height="${ROWH}" fill="${bg || C.bg}"/>`;
+    if (r.pk) s += keyIcon(3, y + 4);
+    s += `<text x="${xName + 2}" y="${y + 14}" font-size="12" font-weight="${weight}" fill="${col}">${esc(r.name)}</text>`;
+    s += `<text x="${xType + 4}" y="${y + 14}" font-size="11" font-family='${MONO_FAMILY}' fill="${diff && r.st !== 'base' ? col : C.muted}">${esc(r.type)}</text>`;
+    const cx = xNull + NULLW / 2 - 5, cy = y + 5;
+    s += `<rect x="${cx}" y="${cy}" width="10" height="10" fill="${C.bg}" stroke="${C.border}" stroke-width="0.9"/>`;
+    if (r.nul) s += `<path d="M${cx + 2} ${cy + 5.2}l2.2 2.3l3.8 -4.8" fill="none" stroke="${C.text}" stroke-width="1.4"/>`;
+    if (diff && r.st === 'del') s += `<line x1="${xName}" x2="${xNull - 6}" y1="${y + 10}" y2="${y + 10}" stroke="${C.del}" stroke-width="1"/>`;
+    s += `<line x1="0" x2="${w}" y1="${y + ROWH}" y2="${y + ROWH}" stroke="${C.rowline}" stroke-width="0.8"/>`;
+    s += `</g>`;
+  });
+  if (!rows.length) s += `<text x="${xName + 2}" y="${y0 + 14}" font-size="11" font-style="italic" fill="${C.muted}">(inga kolumner visas)</text>`;
+  s += `<line x1="${xType}" x2="${xType}" y1="${HEADH}" y2="${h}" stroke="${C.colline}" stroke-width="0.8"/>`;
+  s += `<line x1="${xNull}" x2="${xNull}" y1="${HEADH}" y2="${h}" stroke="${C.colline}" stroke-width="0.8"/>`;
+  s += `<rect x="0" y="0" width="${w}" height="${h}" fill="none" stroke="${stroke}" stroke-width="${stroke === C.border ? 1 : 1.6}"/>`;
+  s += `</g>`;
+  return s;
+}
+function rowY(g, col) {
+  const i = g.rows.findIndex(r => lc(r.name) === lc(col));
+  if (i < 0) return g.y + HEADH / 2;
+  return g.y + HEADH + COLHEADH + i * ROWH + ROWH / 2;
+}
+function hash(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); }
+const clamp = (v, a, b) => Math.min(Math.max(v, Math.min(a, b)), Math.max(a, b));
+
+function linksSvg() {
+  const vis = M.fks.filter(f => fkVisibleByMode(f) && GEO[f.ft] && GEO[f.tt]);
+  const pairN = {}, pairI = {}, gapN = {};
+  vis.forEach(f => { const p = f.ft + '>' + f.tt; pairN[p] = (pairN[p] || 0) + 1; });
+  let s = '';
+  vis.forEach(f => {
+    const a = GEO[f.ft], b = GEO[f.tt];
+    const ay = rowY(a, f.fc), by = rowY(b, f.tc);
+    const p = f.ft + '>' + f.tt;
+    const i = pairI[p] = (pairI[p] || 0) + 1;
+    const off = (i - 1 - (pairN[p] - 1) / 2) * 8 + ((hash(p) % 5) - 2) * 6;
+    let pts, x0, x1;
+    if (f.ft === f.tt) {
+      x0 = a.x + a.w; x1 = x0;
+      const n = gapN['s' + f.ft] = (gapN['s' + f.ft] || 0) + 1;
+      const m = x0 + 12 + n * 9;
+      pts = [[x0, ay], [m, ay], [m, by], [x1, by]];
+    } else if (a.x + a.w + 16 <= b.x) {
+      x0 = a.x + a.w; x1 = b.x;
+      const m = clamp((x0 + x1) / 2 + off, x0 + 10, x1 - 10);
+      pts = [[x0, ay], [m, ay], [m, by], [x1, by]];
+    } else if (b.x + b.w + 16 <= a.x) {
+      x0 = a.x; x1 = b.x + b.w;
+      const m = clamp((x0 + x1) / 2 + off, x1 + 10, x0 - 10);
+      pts = [[x0, ay], [m, ay], [m, by], [x1, by]];
+    } else {
+      x0 = a.x + a.w; x1 = b.x + b.w;
+      const m = Math.max(x0, x1) + 14 + Math.abs(off);
+      pts = [[x0, ay], [m, ay], [m, by], [x1, by]];
+    }
+    const diff = S.mode === 'diff';
+    const color = diff && f.st === 'add' ? C.add : diff && f.st === 'del' ? C.del : C.line;
+    const dash = diff && f.st === 'del' ? ' stroke-dasharray="6 4"' : '';
+    const sw = diff && f.st === 'add' ? 1.8 : 1.3;
+    s += `<path d="M${pts.map(q => q.join(' ')).join(' L')}" fill="none" stroke="${color}" stroke-width="${sw}"${dash}/>`;
+    const dA = Math.sign(pts[1][0] - pts[0][0]) || 1;
+    const dB = Math.sign(pts[2][0] - pts[3][0]) || 1;
+    s += `<text x="${x0 + dA * 8}" y="${ay - 3}" text-anchor="middle" font-size="12" fill="${color}">∞</text>`;
+    const kx = x1 + dB * 9, ky = by - 6;
+    s += `<circle cx="${kx - 2}" cy="${ky}" r="2.2" fill="none" stroke="${color}" stroke-width="1.3"/><path d="M${kx} ${ky}h4" stroke="${color}" stroke-width="1.3"/>`;
+  });
+  return s;
+}
+function legendSvg(y) {
+  const items = [
+    ['rect', C.headNew, 'Ny tabell'], ['rect', C.headChg, 'Ändrad tabell'], ['rect', C.head, 'Oförändrad'],
+    ['rect', C.addBg, 'Ny kolumn'], ['rect', C.delBg, 'Tas bort'], ['rect', C.chgBg, 'Ändrad typ/null'],
+    ['line', C.add, 'Ny FK'], ['line', C.line, 'Befintlig FK'], ['dash', C.del, 'FK tas bort']
+  ];
+  let x = 0, s = `<g transform="translate(${MARGIN},${y})" font-size="11">`;
+  items.forEach(([k, c, label]) => {
+    if (k === 'rect') s += `<rect x="${x}" y="-9" width="14" height="10" fill="${c}" stroke="${C.border}" stroke-width="0.8"/>`;
+    else s += `<line x1="${x}" x2="${x + 22}" y1="-4" y2="-4" stroke="${c}" stroke-width="2"${k === 'dash' ? ' stroke-dasharray="5 3"' : ''}/>`;
+    const lx = x + (k === 'rect' ? 20 : 28);
+    s += `<text x="${lx}" y="0" fill="${C.muted}">${esc(label)}</text>`;
+    x = lx + tw(label, `11px ${FONT_FAMILY}`) + 18;
+  });
+  return s + '</g>';
+}
+
+function render() {
+  applyTheme();
+  placeMissing();
+  const vis = visibleTables();
+  GEO = {};
+  let maxX = 0, maxY = 0;
+  vis.forEach(t => {
+    const g = measure(t);
+    const p = S.pos[t.key] || { x: 0, y: 0 };
+    g.x = Math.max(0, Math.round(p.x)); g.y = Math.max(0, Math.round(p.y));
+    GEO[t.key] = g;
+    maxX = Math.max(maxX, g.x + g.w); maxY = Math.max(maxY, g.y + g.h);
+  });
+  const showLegend = S.mode === 'diff';
+  const legendY = S.title ? 64 : 30;
+  TOP = (S.title ? 56 : MARGIN) + (showLegend ? 34 : 0);
+  const loopRoom = 60;
+  const W = Math.max(showLegend ? 820 : 400, maxX + MARGIN * 2 + loopRoom);
+  const H = Math.max(240, TOP + maxY + MARGIN + 10);
+  let s = `<rect x="0" y="0" width="${W}" height="${H}" fill="${C.canvas}"/>`;
+  if (S.grid) {
+    s += `<defs><pattern id="gridp" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0H0V20" fill="none" stroke="${C.grid}" stroke-width="1"/></pattern></defs>`;
+    s += `<rect x="0" y="0" width="${W}" height="${H}" fill="url(#gridp)"/>`;
+  }
+  if (S.title) s += `<text x="${MARGIN}" y="34" font-size="18" font-weight="600" fill="${C.text}">${esc(S.title)}</text>`;
+  s += `<g id="root" transform="translate(${MARGIN},${TOP})"><g id="links">${linksSvg()}</g><g id="tables">`;
+  vis.forEach(t => { s += tableSvg(GEO[t.key]); });
+  s += `</g></g>`;
+  if (showLegend) s += legendSvg(legendY);
+  if (!vis.length) s += `<text x="${MARGIN}" y="${TOP + 20}" font-size="13" fill="${C.muted}">Inga tabeller att visa. Klistra in ett schema till vänster eller ladda exemplet.</text>`;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.setAttribute('width', W * S.zoom);
+  svg.setAttribute('height', H * S.zoom);
+  svg.setAttribute('font-family', FONT_FAMILY);
+  svg.innerHTML = s;
+  $('#zoomVal').textContent = Math.round(S.zoom * 100) + '%';
+}
+function redrawLinks() {
+  const g = svg.querySelector('#links');
+  if (g) g.innerHTML = linksSvg();
+}
+
+/* ---------- Sidopanel ---------- */
+function renderList() {
+  const box = $('#tablelist');
+  const col = { new: C.headNew, chg: C.headChg, drop: C.headDrop, same: C.head };
+  box.innerHTML = M.tables.map(t => {
+    const st = tableSt(t);
+    return `<label><input type="checkbox" data-t="${esc(t.key)}" ${S.hidden[t.key] ? '' : 'checked'}><span class="dot" style="background:${col[st]}"></span>${esc(t.name)}${st !== 'same' ? ` <span style="color:${C.muted}">(${tagOf(st)})</span>` : ''}</label>`;
+  }).join('') || '<span class="help">Inga tabeller.</span>';
+}
+function renderMsg() {
+  const n = M.tables.length;
+  const cnt = st => M.tables.filter(t => tableSt(t) === st).length;
+  const cols = M.tables.reduce((a, t) => { t.cols.forEach(c => { const s = colSt(t, c); if (s !== 'base') a[s] = (a[s] || 0) + 1; }); return a; }, {});
+  const fkAdd = M.fks.filter(f => f.st === 'add').length, fkDel = M.fks.filter(f => f.st === 'del').length;
+  let txt = `${n} tabeller och ${M.fks.length} relationer.`;
+  if (S.changes.trim() || Object.keys(S.ov).length || Object.keys(S.tov).length) {
+    txt += `\nTabeller: ${cnt('new')} nya, ${cnt('chg')} ändrade, ${cnt('drop')} borttagna.`
+      + `\nKolumner: ${cols.add || 0} nya, ${cols.chg || 0} ändrade, ${cols.del || 0} borttagna.`
+      + `\nFrämmande nycklar: ${fkAdd} nya, ${fkDel} borttagna.`;
+  }
+  const warn = M.warn.slice(0, 8).map(w => `<div class="warn">${esc(w)}</div>`).join('');
+  $('#msg').innerHTML = esc(txt) + (warn ? '<div style="margin-top:6px">' + warn + (M.warn.length > 8 ? `<div class="warn">… och ${M.warn.length - 8} till</div>` : '') + '</div>' : '');
+}
+
+/* ---------- Spara / ladda ---------- */
+function save() { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) { /* lagring ej tillgänglig */ } }
+function load() {
+  try { const v = localStorage.getItem(STORE); if (v) { S = Object.assign(S, JSON.parse(v)); return true; } } catch (e) { /* ignorera */ }
+  return false;
+}
+function syncControls() {
+  $('#base').value = S.base;
+  $('#changes').value = S.changes;
+  $('#colmode').value = S.colmode;
+  $('#onlyTouched').checked = S.onlyTouched;
+  $('#title').value = S.title;
+  $('#theme').value = S.theme;
+  $('#grid').checked = S.grid;
+  document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === S.mode)));
+  $('#side').classList.toggle('closed', !S.panel);
+  $('#togglePanel').textContent = S.panel ? 'Dölj panel' : 'Visa panel';
+}
+function refresh(reparse) {
+  if (reparse) buildModel();
+  render(); renderList(); renderMsg(); save();
+}
+function download(name, blob) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function svgString() {
+  const clone = svg.cloneNode(true);
+  const vb = svg.getAttribute('viewBox').split(' ').map(Number);
+  clone.setAttribute('width', vb[2]); clone.setAttribute('height', vb[3]);
+  clone.setAttribute('xmlns', NS);
+  return '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(clone);
+}
+const fileBase = () => (S.title || 'datamodell').replace(/[^\wåäöÅÄÖ\- ]+/g, '').trim().replace(/\s+/g, '_') || 'datamodell';
+
+/* ---------- Händelser ---------- */
+let debounce;
+['base', 'changes'].forEach(id => {
+  $('#' + id).addEventListener('input', e => {
+    S[id] = e.target.value;
+    clearTimeout(debounce);
+    debounce = setTimeout(() => refresh(true), 400);
+  });
+});
+document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => { S.mode = b.dataset.mode; syncControls(); refresh(false); }));
+$('#colmode').addEventListener('change', e => { S.colmode = e.target.value; refresh(false); });
+$('#onlyTouched').addEventListener('change', e => { S.onlyTouched = e.target.checked; refresh(false); });
+$('#title').addEventListener('input', e => { S.title = e.target.value; refresh(false); });
+$('#theme').addEventListener('change', e => { S.theme = e.target.value; refresh(false); renderList(); });
+$('#grid').addEventListener('change', e => { S.grid = e.target.checked; refresh(false); });
+if (darkQuery && darkQuery.addEventListener) darkQuery.addEventListener('change', () => { if (S.theme === 'auto') refresh(false); });
+$('#layout').addEventListener('click', () => { autoLayout(); refresh(false); });
+$('#zoomIn').addEventListener('click', () => { S.zoom = Math.min(3, +(S.zoom + 0.1).toFixed(2)); refresh(false); });
+$('#zoomOut').addEventListener('click', () => { S.zoom = Math.max(0.3, +(S.zoom - 0.1).toFixed(2)); refresh(false); });
+$('#togglePanel').addEventListener('click', () => { S.panel = !S.panel; syncControls(); save(); });
+$('#showAll').addEventListener('click', () => { S.hidden = {}; refresh(false); });
+$('#hideAll').addEventListener('click', () => { M.tables.forEach(t => { S.hidden[t.key] = true; }); refresh(false); });
+$('#tablelist').addEventListener('change', e => {
+  const k = e.target.dataset.t; if (!k) return;
+  if (e.target.checked) delete S.hidden[k]; else S.hidden[k] = true;
+  refresh(false);
+});
+$('#example').addEventListener('click', () => {
+  S.base = $('#exBase').textContent.trim() + '\n';
+  S.changes = $('#exChanges').textContent.trim() + '\n';
+  S.pos = {}; S.ov = {}; S.tov = {}; S.hidden = {};
+  S.title = 'Bibliotek – exempel';
+  S.onlyTouched = false;
+  syncControls(); buildModel(); autoLayout(); refresh(false);
+});
+let loadTarget = null;
+document.querySelectorAll('[data-load]').forEach(b => b.addEventListener('click', () => { loadTarget = b.dataset.load; $('#sqlFile').value = ''; $('#sqlFile').click(); }));
+$('#sqlFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f || !loadTarget) return;
+  const buf = await f.arrayBuffer();
+  let text = new TextDecoder('utf-8').decode(buf);
+  if (/\u0000/.test(text.slice(0, 200)) || (buf.byteLength > 1 && new Uint8Array(buf)[0] === 0xFF)) text = new TextDecoder('utf-16le').decode(buf);
+  S[loadTarget] = text.replace(/^﻿/, '');
+  syncControls(); refresh(true);
+});
+$('#expSvg').addEventListener('click', () => download(fileBase() + '.svg', new Blob([svgString()], { type: 'image/svg+xml' })));
+$('#expPng').addEventListener('click', () => {
+  const vb = svg.getAttribute('viewBox').split(' ').map(Number);
+  const img = new Image();
+  img.onload = () => {
+    const scale = 2, cv = document.createElement('canvas');
+    cv.width = vb[2] * scale; cv.height = vb[3] * scale;
+    const ctx = cv.getContext('2d'); ctx.scale(scale, scale); ctx.drawImage(img, 0, 0);
+    cv.toBlob(b => download(fileBase() + '.png', b), 'image/png');
+  };
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgString());
+});
+$('#saveProj').addEventListener('click', () => download(fileBase() + '.json', new Blob([JSON.stringify(S, null, 2)], { type: 'application/json' })));
+$('#openProj').addEventListener('click', () => { $('#projFile').value = ''; $('#projFile').click(); });
+$('#projFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { S = Object.assign(S, JSON.parse(await f.text())); syncControls(); refresh(true); }
+  catch (err) { $('#msg').innerHTML = '<div class="warn">Filen gick inte att läsa som projekt.</div>'; }
+});
+
+/* Dra tabeller, klicka på kolumner, dubbelklicka på rubriken */
+let drag = null;
+svg.addEventListener('pointerdown', e => {
+  const tg = e.target.closest('.tbl'); if (!tg || e.button !== 0) return;
+  const key = tg.dataset.key, g = GEO[key];
+  drag = { key, tg, sx: e.clientX, sy: e.clientY, ox: g.x, oy: g.y, moved: false, col: e.target.closest('.col') };
+  svg.setPointerCapture(e.pointerId);
+});
+svg.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const dx = (e.clientX - drag.sx) / S.zoom, dy = (e.clientY - drag.sy) / S.zoom;
+  if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
+  drag.moved = true;
+  const g = GEO[drag.key];
+  g.x = Math.max(0, Math.round(drag.ox + dx)); g.y = Math.max(0, Math.round(drag.oy + dy));
+  drag.tg.setAttribute('transform', `translate(${g.x},${g.y})`);
+  redrawLinks();
+});
+svg.addEventListener('pointerup', () => {
+  if (!drag) return;
+  const d = drag; drag = null;
+  if (d.moved) { const g = GEO[d.key]; S.pos[d.key] = { x: g.x, y: g.y }; refresh(false); return; }
+  if (d.col) {
+    const t = M.tables.find(x => x.key === d.key);
+    const c = t && t.cols.find(x => lc(x.name) === d.col.dataset.col);
+    if (!c) return;
+    const cycle = ['base', 'add', 'del'];
+    const cur = colSt(t, c);
+    const next = cycle[(cycle.indexOf(cur) + 1) % cycle.length] || 'base';
+    const k = colKey(t, c);
+    if (next === c.st) delete S.ov[k]; else S.ov[k] = next;
+    refresh(false);
+  }
+});
+svg.addEventListener('dblclick', e => {
+  if (!e.target.closest('.hdr')) return;
+  const tg = e.target.closest('.tbl'); if (!tg) return;
+  const t = M.tables.find(x => x.key === tg.dataset.key); if (!t) return;
+  const cycle = ['same', 'new', 'drop'];
+  const cur = S.tov[t.key] || t.status;
+  const next = cycle[(cycle.indexOf(cur) + 1) % cycle.length];
+  if (next === t.status) delete S.tov[t.key]; else S.tov[t.key] = next;
+  refresh(false);
+});
+
+/* ---------- Start ---------- */
+if (!load()) {
+  S.base = $('#exBase').textContent.trim() + '\n';
+  S.changes = $('#exChanges').textContent.trim() + '\n';
+  S.title = 'Bibliotek – exempel';
+  S.onlyTouched = false;
+  syncControls(); buildModel(); autoLayout(); refresh(false);
+} else {
+  syncControls(); refresh(true);
+}
+})();
+</script>
+</body>
+</html>
